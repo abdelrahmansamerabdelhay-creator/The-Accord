@@ -1,0 +1,174 @@
+{
+  "entities": {
+    "Charter": {
+      "title": "Charter",
+      "description": "The group's active parliamentary rules contract, privacy notice, preamble, and post-acceptance welcome configuration.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 100,
+          "description": "Display name of the group charter."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 180,
+          "description": "Short subtitle or governing principle under the charter title."
+        },
+        "preamble": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500,
+          "description": "Introductory statement explaining the purpose of the group contract."
+        },
+        "privacyStatement": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 1500,
+          "description": "Dedicated privacy paragraph explaining how member data and discussions are protected."
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9._-]+$",
+          "description": "Revision identifier for the charter."
+        },
+        "welcomeMessage": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 600,
+          "description": "Message revealed to members after clicking I Accepted."
+        },
+        "inviteUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional group destination URL revealed upon acceptance."
+        },
+        "rules": {
+          "type": "array",
+          "description": "Bounded ordered list of up to 15 parliamentary charter rule objects."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest charter revision."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the administrator who published the charter."
+        }
+      },
+      "required": [
+        "title",
+        "subtitle",
+        "preamble",
+        "privacyStatement",
+        "version",
+        "welcomeMessage",
+        "inviteUrl",
+        "rules",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "Acceptance": {
+      "title": "Acceptance",
+      "description": "Immutable record created when a member reads all rules, states their work introduction, and clicks I Accepted.",
+      "type": "object",
+      "properties": {
+        "memberName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Name or handle provided by the signing member."
+        },
+        "memberNote": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 240,
+          "description": "Required short introduction describing what the member will do in their work."
+        },
+        "charterVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[a-zA-Z0-9._-]+$",
+          "description": "Version of the charter that the member accepted."
+        },
+        "acknowledgedAll": {
+          "type": "boolean",
+          "description": "Must be true confirming all rules were read and accepted."
+        },
+        "receiptCode": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$",
+          "description": "Unique reference code displayed on the member acceptance certificate."
+        },
+        "signerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Authenticated user UID if signed in, or 'visitor' for unauthenticated members."
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp recorded at the moment of acceptance."
+        }
+      },
+      "required": [
+        "memberName",
+        "memberNote",
+        "charterVersion",
+        "acknowledgedAll",
+        "receiptCode",
+        "signerUid",
+        "acceptedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Explicit administrator record granting charter management access.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Administrator role."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin privilege was granted."
+        }
+      },
+      "required": ["role", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/charters/{charterId}": {
+      "schema": {
+        "$ref": "#/entities/Charter"
+      },
+      "description": "Publicly readable group charter and rules document (typically 'main'), editable only by verified admins."
+    },
+    "/acceptances/{acceptanceId}": {
+      "schema": {
+        "$ref": "#/entities/Acceptance"
+      },
+      "description": "Append-only member acceptance receipts. Visitors can create valid receipts; only verified admins can list or delete."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Restricted admin role lookup documents."
+    }
+  }
+}

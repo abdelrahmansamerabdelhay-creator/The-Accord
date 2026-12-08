@@ -1,0 +1,147 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helper Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'abdelrahmansamerabdelhay@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidCharter(data) {
+      return data.keys().hasAll([
+          'title', 'subtitle', 'preamble', 'privacyStatement', 'version',
+          'welcomeMessage', 'inviteUrl', 'rules', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'title', 'subtitle', 'preamble', 'privacyStatement', 'version',
+          'welcomeMessage', 'inviteUrl', 'rules', 'updatedAt', 'updatedBy'
+        ])
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.subtitle is string && data.subtitle.size() >= 3 && data.subtitle.size() <= 180
+        && data.preamble is string && data.preamble.size() >= 10 && data.preamble.size() <= 1500
+        && data.privacyStatement is string && data.privacyStatement.size() >= 10 && data.privacyStatement.size() <= 1500
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 24
+        && data.version.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.welcomeMessage is string && data.welcomeMessage.size() >= 5 && data.welcomeMessage.size() <= 600
+        && data.inviteUrl is string && data.inviteUrl.size() <= 300
+        && data.rules is list && data.rules.size() >= 1 && data.rules.size() <= 15
+        && data.rules[0] is map
+        && data.updatedAt is timestamp
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128;
+    }
+
+    function isValidAcceptance(data) {
+      return data.keys().hasAll([
+          'memberName', 'memberNote', 'charterVersion',
+          'acknowledgedAll', 'receiptCode', 'signerUid', 'acceptedAt'
+        ])
+        && data.keys().hasOnly([
+          'memberName', 'memberNote', 'charterVersion',
+          'acknowledgedAll', 'receiptCode', 'signerUid', 'acceptedAt'
+        ])
+        && data.memberName is string && data.memberName.size() >= 2 && data.memberName.size() <= 80
+        && data.memberNote is string && data.memberNote.size() >= 10 && data.memberNote.size() <= 240
+        && data.charterVersion is string && data.charterVersion.size() >= 1 && data.charterVersion.size() <= 24
+        && data.charterVersion.matches('^[a-zA-Z0-9._\\-]+$')
+        && data.acknowledgedAll is bool && data.acknowledgedAll == true
+        && data.receiptCode is string && data.receiptCode.size() >= 6 && data.receiptCode.size() <= 32
+        && data.receiptCode.matches('^[A-Z0-9\\-]+$')
+        && data.signerUid is string && data.signerUid.size() >= 1 && data.signerUid.size() <= 128
+        && data.acceptedAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['role', 'grantedAt'])
+        && data.keys().hasOnly(['role', 'grantedAt'])
+        && data.role is string && data.role == 'admin'
+        && data.grantedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Public Group Charter & Rules (read by anyone entering, managed only by verified Admin)
+    match /charters/{charterId} {
+      allow get: if isValidId(charterId);
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidId(charterId)
+        && isValidCharter(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(charterId)
+        && isValidCharter(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'preamble', 'privacyStatement', 'version',
+          'welcomeMessage', 'inviteUrl', 'rules', 'updatedAt', 'updatedBy'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(charterId);
+    }
+
+    // Member Acceptance Receipts (any visitor can submit a valid acceptance; only Admin can list/read/delete)
+    match /acceptances/{acceptanceId} {
+      allow get: if isValidId(acceptanceId) && (
+        isAdmin() || (isVerified() && existing().signerUid == request.auth.uid)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isValidId(acceptanceId)
+        && isValidAcceptance(incoming())
+        && incoming().acceptedAt == request.time
+        && (
+          (isSignedIn() && incoming().signerUid == request.auth.uid)
+          || (!isSignedIn() && incoming().signerUid == 'visitor')
+        );
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(acceptanceId);
+    }
+
+    // Admin Access Control Documents
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isAdmin() || (isVerified() && request.auth.uid == adminId));
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(adminId)
+        && isValidAdminUser(incoming())
+        && incoming().grantedAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+  }
+}
